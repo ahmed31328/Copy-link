@@ -1,0 +1,23 @@
+{
+  "name": "CopyLink — منصة الاستنساخ والطباعة الذكية",
+  "short_name": "CopyLink",
+  "description": "منصة إلكترونية لربط الطلاب بمحلات الاستنساخ والطباعة عبر QR Code",
+  "start_url": "/",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/static/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/static/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
