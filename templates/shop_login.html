@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}بوابة أصحاب المحلات — CopyLink{% endblock %}
+
+{% block content %}
+<div class="container" style="padding:36px 18px;">
+  <div class="grid grid-2" style="align-items:start;">
+    <div class="card">
+      <h2 style="color:var(--navy-900);margin-bottom:8px;">تسجيل دخول صاحب المحل</h2>
+      <p style="color:var(--muted);font-size:0.9rem;margin-bottom:16px;">ادخل إلى لوحة إدارة الطلبات ورمز QR والأسعار.</p>
+      <form onsubmit="loginShop(event)">
+        <div class="form-group">
+          <label>البريد الإلكتروني</label>
+          <input type="email" id="l-email" placeholder="andalus@copylink.iq" required />
+        </div>
+        <div class="form-group">
+          <label>كلمة المرور</label>
+          <input type="password" id="l-pass" placeholder="••••••" required />
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">دخول إلى لوحة التحكم</button>
+      </form>
+      <div style="margin-top:14px;padding:12px;background:var(--cyan-50);border-radius:10px;font-size:0.84rem;color:var(--navy-900);">
+        <strong>حساب تجريبي جاهز:</strong><br/>
+        البريد: <code>andalus@copylink.iq</code> | كلمة المرور: <code>Shop@2026</code>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="color:var(--navy-900);margin-bottom:8px;">تسجيل محل جديد (مرة واحدة)</h2>
+      <p style="color:var(--muted);font-size:0.9rem;margin-bottom:16px;">ينشئ النظام رمز QR فريد لمحلك فور التسجيل.</p>
+      <form onsubmit="registerShop(event)">
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label>اسم صاحب المحل</label>
+            <input type="text" id="r-name" required />
+          </div>
+          <div class="form-group">
+            <label>اسم المحل</label>
+            <input type="text" id="r-shop" required />
+          </div>
+        </div>
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label>البريد الإلكتروني</label>
+            <input type="email" id="r-email" required />
+          </div>
+          <div class="form-group">
+            <label>كلمة المرور (6 أحرف+)</label>
+            <input type="password" id="r-pass" minlength="6" required />
+          </div>
+        </div>
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label>المدينة</label>
+            <input type="text" id="r-city" value="البصرة" required />
+          </div>
+          <div class="form-group">
+            <label>ساعات العمل</label>
+            <input type="text" id="r-hours" value="8:00 صباحاً - 9:00 مساءً" required />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>العنوان التفصيلي</label>
+          <input type="text" id="r-address" placeholder="مثال: العشار - قرب كلية الآداب" required />
+        </div>
+        <div class="form-group">
+          <label>وصف الخدمات</label>
+          <textarea id="r-desc" rows="2" placeholder="استنساخ ملازم، بحوث، تجليد..."></textarea>
+        </div>
+        <button type="submit" class="btn btn-cyan" style="width:100%;">إنشاء حساب المحل وتوليد QR</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loginShop(e) {
+  e.preventDefault();
+  try {
+    const res = await apiJson("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({
+        email: document.getElementById("l-email").value,
+        password: document.getElementById("l-pass").value
+      })
+    });
+    if (res.role === "admin") {
+      window.location.href = "/admin";
+    } else {
+      window.location.href = "/shop/dashboard";
+    }
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function registerShop(e) {
+  e.preventDefault();
+  try {
+    await apiJson("/api/auth/register-shop", {
+      method: "POST",
+      body: JSON.stringify({
+        full_name: document.getElementById("r-name").value,
+        shop_name: document.getElementById("r-shop").value,
+        email: document.getElementById("r-email").value,
+        password: document.getElementById("r-pass").value,
+        city: document.getElementById("r-city").value,
+        working_hours: document.getElementById("r-hours").value,
+        address: document.getElementById("r-address").value,
+        description: document.getElementById("r-desc").value
+      })
+    });
+    showToast("تم تسجيل المحل بنجاح! جاري التوجيه...");
+    window.location.href = "/shop/dashboard";
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+</script>
+{% endblock %}

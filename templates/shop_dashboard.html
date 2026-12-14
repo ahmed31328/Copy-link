@@ -1,0 +1,426 @@
+{% extends "base.html" %}
+{% block title %}لوحة تحكم المحل — CopyLink{% endblock %}
+
+{% block content %}
+<div class="container" style="padding:24px 18px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px;">
+    <div>
+      <h1 id="d-shop-name" style="color:var(--navy-900);font-size:1.5rem;">لوحة تحكم المحل</h1>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:4px;flex-wrap:wrap;">
+        <span id="d-shop-status" class="badge badge-new">جاري التحميل...</span>
+        <span id="sse-indicator" class="badge badge-ready">إشعارات فورية نشطة</span>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-primary btn-sm" onclick="switchTab('orders')">الطلبات</button>
+      <button class="btn btn-outline btn-sm" onclick="switchTab('qr')">رمز QR والرابط</button>
+      <button class="btn btn-outline btn-sm" onclick="switchTab('pricing')">الأسعار والخدمات</button>
+      <button class="btn btn-danger btn-sm" onclick="logout()">تسجيل خروج</button>
+    </div>
+  </div>
+
+  <!-- Tab: Orders -->
+  <div id="tab-orders">
+    <div class="grid grid-4" style="margin-bottom:16px;">
+      <div class="card"><div style="color:var(--muted);font-size:0.85rem;">طلبات جديدة</div><div id="cnt-new" style="font-size:1.6rem;font-weight:900;color:var(--navy-800);">0</div></div>
+      <div class="card"><div style="color:var(--muted);font-size:0.85rem;">بانتظار الموافقة</div><div id="cnt-wait" style="font-size:1.6rem;font-weight:900;color:var(--warning);">0</div></div>
+      <div class="card"><div style="color:var(--muted);font-size:0.85rem;">قيد الطباعة</div><div id="cnt-print" style="font-size:1.6rem;font-weight:900;color:var(--cyan-500);">0</div></div>
+      <div class="card"><div style="color:var(--muted);font-size:0.85rem;">جاهز / مكتمل</div><div id="cnt-done" style="font-size:1.6rem;font-weight:900;color:var(--success);">0</div></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+        <h3>قائمة الطلبات</h3>
+        <select id="filter-status" onchange="loadDashboard()" style="width:auto;min-width:200px;">
+          <option value="">جميع الحالات</option>
+          {% for code, label in statuses %}
+          <option value="{{ code }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>رقم الطلب</th>
+              <th>العميل</th>
+              <th>الصفحات / النسخ</th>
+              <th>الخيارات</th>
+              <th>السعر</th>
+              <th>الحالة</th>
+              <th>الإجراء</th>
+            </tr>
+          </thead>
+          <tbody id="orders-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab: QR Studio -->
+  <div id="tab-qr" style="display:none;">
+    <div class="grid grid-2" style="align-items:start;">
+      <div class="card" style="text-align:center;">
+        <h3 style="margin-bottom:10px;">رمز QR الخاص بمحلك</h3>
+        <p style="color:var(--muted);font-size:0.9rem;margin-bottom:14px;">اطبع هذا الرمز وضعه داخل المحل أو على الواجهة ليمسحه الطلاب ويرسلوا ملفاتهم فوراً.</p>
+        <div id="qr-preview" style="display:inline-block;padding:16px;background:#fff;border:2px solid var(--navy-900);border-radius:16px;"></div>
+        <div id="qr-url-box" style="margin:12px 0;font-size:0.85rem;direction:ltr;word-break:break-all;color:var(--navy-800);font-weight:700;"></div>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+          <a id="qr-dl-png" href="#" class="btn btn-primary btn-sm">تحميل PNG للطباعة</a>
+          <a id="qr-dl-svg" href="#" target="_blank" class="btn btn-outline btn-sm">عرض SVG</a>
+          <button class="btn btn-cyan btn-sm" onclick="window.print()">طباعة الملصق</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:12px;">أمان والتحكم في QR Code</h3>
+        <p style="color:var(--muted);font-size:0.9rem;margin-bottom:16px;">يمكنك إيقاف رمز QR مؤقتاً أو توليد رمز جديد في حال إساءة الاستخدام.</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button id="qr-toggle-btn" class="btn btn-outline" onclick="toggleQR()">إيقاف / تفعيل QR</button>
+          <button class="btn btn-danger" onclick="regenerateQR()">توليد رمز QR جديد</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab: Pricing & Settings -->
+  <div id="tab-pricing" style="display:none;">
+    <div class="grid grid-2" style="align-items:start;">
+      <div class="card">
+        <h3 style="margin-bottom:14px;">إدارة الأسعار (بالعملة المحلية)</h3>
+        <form onsubmit="savePricing(event)">
+          <div class="grid grid-2">
+            <div class="form-group"><label>أبيض وأسود (وجه واحد)</label><input type="number" id="p-bw1" step="any" required /></div>
+            <div class="form-group"><label>أبيض وأسود (وجهين)</label><input type="number" id="p-bw2" step="any" required /></div>
+            <div class="form-group"><label>ملون (وجه واحد)</label><input type="number" id="p-c1" step="any" required /></div>
+            <div class="form-group"><label>ملون (وجهين)</label><input type="number" id="p-c2" step="any" required /></div>
+            <div class="form-group"><label>مضاعف ورق A3</label><input type="number" id="p-a3" step="0.1" required /></div>
+            <div class="form-group"><label>سعر التجليد</label><input type="number" id="p-bind" step="any" required /></div>
+            <div class="form-group"><label>سعر التدبيس</label><input type="number" id="p-staple" step="any" required /></div>
+          </div>
+          <button type="submit" class="btn btn-primary">حفظ الأسعار</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:14px;">بيانات المحل والخدمات المتاحة</h3>
+        <form onsubmit="saveSettings(event)">
+          <div class="form-group"><label>اسم المحل</label><input type="text" id="s-name" required /></div>
+          <div class="form-group"><label>الوصف</label><textarea id="s-desc" rows="2"></textarea></div>
+          <div class="grid grid-2">
+            <div class="form-group"><label>المدينة</label><input type="text" id="s-city" required /></div>
+            <div class="form-group"><label>ساعات العمل</label><input type="text" id="s-hours" required /></div>
+          </div>
+          <div class="form-group"><label>العنوان</label><input type="text" id="s-addr" required /></div>
+          <div class="grid grid-2">
+            <div class="form-group"><label>خط العرض (Latitude)</label><input type="number" id="s-lat" step="any" required /></div>
+            <div class="form-group"><label>خط الطول (Longitude)</label><input type="number" id="s-lng" step="any" required /></div>
+          </div>
+          <div class="form-group" style="display:flex;gap:14px;flex-wrap:wrap;">
+            <label><input type="checkbox" id="s-acc" /> استقبال الطلبات الآن</label>
+            <label><input type="checkbox" id="sv-color" /> طباعة ملونة</label>
+            <label><input type="checkbox" id="sv-a3" /> ورق A3</label>
+            <label><input type="checkbox" id="sv-bind" /> تجليد</label>
+            <label><input type="checkbox" id="sv-staple" /> تدبيس</label>
+          </div>
+          <button type="submit" class="btn btn-cyan">حفظ إعدادات المحل</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Order Detail Modal -->
+<div id="order-modal" class="modal-backdrop">
+  <div class="modal-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h2 id="m-title" style="color:var(--navy-900);">تفاصيل الطلب</h2>
+      <button class="btn btn-outline btn-sm" onclick="closeModal()">إغلاق</button>
+    </div>
+    <div id="m-body"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let dashData = null;
+let activeOrderId = null;
+
+function switchTab(tab) {
+  ["orders", "qr", "pricing"].forEach(t => {
+    document.getElementById(`tab-${t}`).style.display = (t === tab) ? "block" : "none";
+  });
+}
+
+async function logout() {
+  await apiJson("/api/auth/logout", { method: "POST" });
+  window.location.href = "/shop/login";
+}
+
+async function loadDashboard() {
+  const status = document.getElementById("filter-status").value;
+  dashData = await apiJson(`/api/shop/dashboard?status=${encodeURIComponent(status)}`);
+  const s = dashData.shop;
+  document.getElementById("d-shop-name").textContent = s.name;
+  const stMap = { active: "محل مفعل", pending: "بانتظار موافقة إدارة المنصة", suspended: "موقوف مؤقتاً" };
+  document.getElementById("d-shop-status").textContent = stMap[s.status] || s.status;
+
+  const c = dashData.counts || {};
+  document.getElementById("cnt-new").textContent = (c.new || 0) + (c.reviewing || 0);
+  document.getElementById("cnt-wait").textContent = c.awaiting_approval || 0;
+  document.getElementById("cnt-print").textContent = (c.approved || 0) + (c.printing || 0);
+  document.getElementById("cnt-done").textContent = (c.ready || 0) + (c.completed || 0);
+
+  const cur = dashData.pricing.currency;
+  document.getElementById("orders-tbody").innerHTML = dashData.orders.map(o => `
+    <tr>
+      <td style="direction:ltr;text-align:right;font-weight:800;">${o.order_number}</td>
+      <td>${o.customer_alias}</td>
+      <td>${o.total_pages} صفحة × ${o.copies}</td>
+      <td>${o.color_mode === 'color' ? 'ملون' : 'أبيض/أسود'} • ${o.paper_size}</td>
+      <td>${o.final_price ? `${o.final_price} ${cur}` : `${o.estimated_price} ${cur} (تقديري)`}</td>
+      <td>${statusBadge(o.status, o.status_label)}</td>
+      <td><button class="btn btn-primary btn-sm" onclick="openOrder(${o.id})">إدارة</button></td>
+    </tr>
+  `).join("") || `<tr><td colspan="7" style="text-align:center;color:var(--muted);">لا توجد طلبات حالياً</td></tr>`;
+
+  // QR
+  const qrUrl = `${window.location.origin}/s/${s.qr_token}`;
+  document.getElementById("qr-url-box").textContent = qrUrl;
+  document.getElementById("qr-preview").innerHTML = `<img src="/api/qr/${s.qr_token}/svg" alt="QR" style="width:200px;height:200px;" />`;
+  document.getElementById("qr-dl-png").href = `/api/qr/${s.qr_token}/png`;
+  document.getElementById("qr-dl-svg").href = `/api/qr/${s.qr_token}/svg`;
+  document.getElementById("qr-toggle-btn").textContent = s.qr_active ? "إيقاف QR مؤقتاً" : "تفعيل QR الآن";
+
+  // Pricing & Settings
+  const p = dashData.pricing;
+  document.getElementById("p-bw1").value = p.bw_single_price;
+  document.getElementById("p-bw2").value = p.bw_double_price;
+  document.getElementById("p-c1").value = p.color_single_price;
+  document.getElementById("p-c2").value = p.color_double_price;
+  document.getElementById("p-a3").value = p.a3_multiplier;
+  document.getElementById("p-bind").value = p.binding_price;
+  document.getElementById("p-staple").value = p.stapling_price;
+
+  document.getElementById("s-name").value = s.name;
+  document.getElementById("s-desc").value = s.description;
+  document.getElementById("s-city").value = s.city;
+  document.getElementById("s-hours").value = s.working_hours;
+  document.getElementById("s-addr").value = s.address;
+  document.getElementById("s-lat").value = s.latitude;
+  document.getElementById("s-lng").value = s.longitude;
+  document.getElementById("s-acc").checked = !!s.is_accepting_orders;
+  const sv = s.services || {};
+  document.getElementById("sv-color").checked = !!sv.color;
+  document.getElementById("sv-a3").checked = !!sv.a3;
+  document.getElementById("sv-bind").checked = !!sv.binding;
+  document.getElementById("sv-staple").checked = !!sv.stapling;
+}
+
+async function openOrder(orderId) {
+  activeOrderId = orderId;
+  const o = await apiJson(`/api/shop/orders/${orderId}`);
+  document.getElementById("m-title").textContent = `طلب ${o.order_number}`;
+  const finMap = { none: "بدون", stapling: "تدبيس", binding: "تجليد" };
+
+  document.getElementById("m-body").innerHTML = `
+    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+      <div><strong>العميل:</strong> ${o.customer_alias} | <strong>الصفحات:</strong> ${o.total_pages} × <strong>النسخ:</strong> ${o.copies}</div>
+      <div>${statusBadge(o.status, o.status_label)}</div>
+    </div>
+    <div style="background:var(--bg);padding:12px;border-radius:10px;margin-bottom:14px;font-size:0.9rem;">
+      الطباعة: <strong>${o.color_mode === 'color' ? 'ملون' : 'أبيض وأسود'}</strong> |
+      <strong>${o.sides === 'double' ? 'وجهين' : 'وجه واحد'}</strong> |
+      ورق <strong>${o.paper_size}</strong> |
+      <strong>${finMap[o.finishing]}</strong>
+      ${o.notes ? `<div style="margin-top:6px;"><strong>ملاحظات العميل:</strong> ${o.notes}</div>` : ""}
+    </div>
+
+    <h4 style="margin-bottom:8px;">الملفات المرفوعة</h4>
+    <div style="margin-bottom:14px;">
+      ${o.files.map(f => `
+        <div class="file-item">
+          <div><strong>${f.original_filename}</strong> (${f.page_count} صفحة)</div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-outline btn-sm" onclick="previewFile('/api/files/${f.id}?token=${f.token}', '${f.mime_type}')">معاينة</button>
+            <a class="btn btn-primary btn-sm" href="/api/files/${f.id}?token=${f.token}&download=1">تحميل</a>
+          </div>
+        </div>
+      `).join("")}
+      <div id="file-preview-area" style="margin-top:10px;"></div>
+    </div>
+
+    <div class="card" style="background:var(--cyan-50);margin-bottom:14px;">
+      <h4 style="margin-bottom:8px;">إرسال السعر النهائي ووقت الإنجاز</h4>
+      <form onsubmit="sendQuote(event)" class="grid grid-3" style="align-items:end;">
+        <div class="form-group" style="margin:0;"><label>السعر النهائي (${o.currency})</label><input type="number" id="q-price" value="${o.final_price || o.estimated_price}" step="any" required /></div>
+        <div class="form-group" style="margin:0;"><label>الوقت المتوقع للإنجاز</label><input type="text" id="q-eta" value="${o.estimated_completion_time || 'خلال 30 دقيقة'}" required /></div>
+        <button type="submit" class="btn btn-primary btn-sm">إرسال السعر للعميل</button>
+      </form>
+    </div>
+
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
+      <button class="btn btn-outline btn-sm" onclick="setOrderStatus('reviewing')">قيد المراجعة</button>
+      <button class="btn btn-primary btn-sm" onclick="setOrderStatus('printing')">قبول وبدء الطباعة</button>
+      <button class="btn btn-success btn-sm" onclick="setOrderStatus('ready')">جاهز للاستلام</button>
+      <button class="btn btn-cyan btn-sm" onclick="setOrderStatus('completed')">مكتمل</button>
+      <button class="btn btn-danger btn-sm" onclick="setOrderStatus('cancelled')">إلغاء</button>
+    </div>
+
+    <h4 style="margin-bottom:8px;">المحادثة الداخلية مع العميل</h4>
+    <div id="m-chat" class="chat-box" style="height:220px;">
+      ${o.messages.map(m => `
+        <div class="chat-msg ${m.message_type !== 'text' ? 'system' : (m.sender_role === 'shop_owner' ? 'mine' : 'theirs')}">
+          <div>${m.content}</div>
+          <div style="font-size:0.7rem;opacity:0.75;margin-top:3px;">${formatTime(m.created_at)}</div>
+        </div>
+      `).join("")}
+    </div>
+    <form onsubmit="sendShopMsg(event)" style="display:flex;gap:8px;margin-top:10px;">
+      <input type="text" id="m-chat-in" placeholder="اكتب رسالة للعميل..." required />
+      <button type="submit" class="btn btn-primary btn-sm">إرسال</button>
+    </form>
+  `;
+  document.getElementById("order-modal").classList.add("open");
+}
+
+function previewFile(url, mime) {
+  const area = document.getElementById("file-preview-area");
+  if (mime.startsWith("image/")) {
+    area.innerHTML = `<img src="${url}" style="max-width:100%;max-height:360px;border-radius:10px;border:1px solid var(--border);" />`;
+  } else if (mime === "application/pdf") {
+    area.innerHTML = `<iframe src="${url}" style="width:100%;height:380px;border:1px solid var(--border);border-radius:10px;"></iframe>`;
+  } else {
+    area.innerHTML = `<p style="color:var(--muted);font-size:0.88rem;">المعاينة المباشرة متاحة لملفات PDF والصور؛ اضغط "تحميل" لفتح ملفات Word.</p>`;
+  }
+}
+
+function closeModal() {
+  document.getElementById("order-modal").classList.remove("open");
+  activeOrderId = null;
+}
+
+async function sendQuote(e) {
+  e.preventDefault();
+  try {
+    await apiJson(`/api/shop/orders/${activeOrderId}/quote`, {
+      method: "POST",
+      body: JSON.stringify({
+        final_price: parseFloat(document.getElementById("q-price").value),
+        estimated_completion_time: document.getElementById("q-eta").value,
+        is_custom_quote: true
+      })
+    });
+    showToast("تم إرسال السعر النهائي للعميل");
+    await openOrder(activeOrderId);
+    await loadDashboard();
+  } catch (err) { showToast(err.message, true); }
+}
+
+async function setOrderStatus(status) {
+  try {
+    await apiJson(`/api/shop/orders/${activeOrderId}/status`, {
+      method: "POST",
+      body: JSON.stringify({ status })
+    });
+    showToast("تم تحديث حالة الطلب");
+    await openOrder(activeOrderId);
+    await loadDashboard();
+  } catch (err) { showToast(err.message, true); }
+}
+
+async function sendShopMsg(e) {
+  e.preventDefault();
+  const inp = document.getElementById("m-chat-in");
+  try {
+    await apiJson(`/api/shop/orders/${activeOrderId}/message`, {
+      method: "POST",
+      body: JSON.stringify({ content: inp.value })
+    });
+    inp.value = "";
+    await openOrder(activeOrderId);
+  } catch (err) { showToast(err.message, true); }
+}
+
+async function toggleQR() {
+  const next = !dashData.shop.qr_active;
+  await apiJson("/api/shop/qr/toggle", { method: "POST", body: JSON.stringify({ qr_active: next }) });
+  showToast(next ? "تم تفعيل رمز QR" : "تم إيقاف رمز QR مؤقتاً");
+  loadDashboard();
+}
+
+async function regenerateQR() {
+  if (!confirm("سيتم إبطال رمز QR القديم وتوليد رمز جديد. هل تريد المتابعة؟")) return;
+  await apiJson("/api/shop/qr/regenerate", { method: "POST" });
+  showToast("تم توليد رمز QR جديد");
+  loadDashboard();
+}
+
+async function savePricing(e) {
+  e.preventDefault();
+  await apiJson("/api/shop/pricing", {
+    method: "PUT",
+    body: JSON.stringify({
+      bw_single_price: parseFloat(document.getElementById("p-bw1").value),
+      bw_double_price: parseFloat(document.getElementById("p-bw2").value),
+      color_single_price: parseFloat(document.getElementById("p-c1").value),
+      color_double_price: parseFloat(document.getElementById("p-c2").value),
+      a3_multiplier: parseFloat(document.getElementById("p-a3").value),
+      binding_price: parseFloat(document.getElementById("p-bind").value),
+      stapling_price: parseFloat(document.getElementById("p-staple").value)
+    })
+  });
+  showToast("تم تحديث الأسعار بنجاح");
+  loadDashboard();
+}
+
+async function saveSettings(e) {
+  e.preventDefault();
+  await apiJson("/api/shop/settings", {
+    method: "PUT",
+    body: JSON.stringify({
+      name: document.getElementById("s-name").value,
+      description: document.getElementById("s-desc").value,
+      city: document.getElementById("s-city").value,
+      working_hours: document.getElementById("s-hours").value,
+      address: document.getElementById("s-addr").value,
+      latitude: parseFloat(document.getElementById("s-lat").value),
+      longitude: parseFloat(document.getElementById("s-lng").value),
+      is_accepting_orders: document.getElementById("s-acc").checked,
+      logo_color: dashData.shop.logo_color,
+      logo_text: dashData.shop.logo_text,
+      services: {
+        bw: true,
+        double_sided: true,
+        a4: true,
+        color: document.getElementById("sv-color").checked,
+        a3: document.getElementById("sv-a3").checked,
+        binding: document.getElementById("sv-bind").checked,
+        stapling: document.getElementById("sv-staple").checked
+      }
+    })
+  });
+  showToast("تم حفظ إعدادات المحل");
+  loadDashboard();
+}
+
+// Real-time SSE notifications
+const shopEvt = new EventSource("/api/events/shop");
+shopEvt.onmessage = (ev) => {
+  try {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === "new_order") {
+      showToast(`طلب جديد وصل الآن: ${msg.data.order_number} (${msg.data.total_pages} صفحة)`);
+      loadDashboard();
+    } else if (msg.type === "order_updated" || msg.type === "new_message") {
+      showToast(`تحديث في الطلب ${msg.data.order_number}`);
+      loadDashboard();
+      if (activeOrderId === msg.data.order_id) openOrder(activeOrderId);
+    }
+  } catch {}
+};
+
+loadDashboard();
+</script>
+{% endblock %}

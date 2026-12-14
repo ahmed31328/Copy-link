@@ -1,0 +1,290 @@
+{% extends "base.html" %}
+{% block title %}متابعة الطلب — CopyLink{% endblock %}
+
+{% block content %}
+<div class="container" style="padding:28px 18px;">
+  <div class="card" style="max-width:740px;margin:0 auto 22px;">
+    <h2 style="color:var(--navy-900);margin-bottom:8px;">متابعة حالة الطلب والمحادثة مع المحل</h2>
+    <p style="color:var(--muted);font-size:0.92rem;margin-bottom:16px;">أدخل رقم الطلب والرمز السري الخاص بك دون الحاجة إلى إنشاء حساب.</p>
+    <form onsubmit="loadOrder(event)" class="grid grid-3" style="align-items:end;">
+      <div class="form-group" style="margin:0;">
+        <label>رقم الطلب</label>
+        <input type="text" id="t-order" placeholder="CL-2026-XXXXX" required />
+      </div>
+      <div class="form-group" style="margin:0;">
+        <label>الرمز السري</label>
+        <input type="text" id="t-code" placeholder="K7M9P2" required />
+      </div>
+      <button type="submit" class="btn btn-primary">عرض الطلب</button>
+    </form>
+  </div>
+
+  <div id="order-view" style="display:none;">
+    <div class="card" style="margin-bottom:18px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+        <div>
+          <div style="font-size:0.85rem;color:var(--muted);">المحل: <strong id="v-shop-name"></strong></div>
+          <h2 id="v-order-num" style="color:var(--navy-900);direction:ltr;text-align:right;"></h2>
+        </div>
+        <div id="v-status-badge"></div>
+      </div>
+
+      <div id="v-stepper" class="stepper"></div>
+
+      <div id="v-approval-box" style="display:none;background:var(--warning-bg);border:1.5px solid var(--warning);border-radius:12px;padding:16px;margin-top:14px;">
+        <h4 style="color:#92400e;margin-bottom:6px;">بانتظار موافقتك على السعر النهائي</h4>
+        <p id="v-approval-text" style="margin-bottom:12px;font-size:0.95rem;"></p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="btn btn-success btn-sm" onclick="respondQuote(true)">موافق على السعر (ابدأ الطباعة)</button>
+          <button class="btn btn-danger btn-sm" onclick="respondQuote(false)">رفض وإلغاء الطلب</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-2" style="align-items:start;">
+      <div class="grid" style="gap:18px;">
+        <div class="card">
+          <h3 style="margin-bottom:12px;">تفاصيل الطباعة والسعر</h3>
+          <div id="v-details" style="font-size:0.94rem;display:grid;gap:8px;"></div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-bottom:12px;">الملفات المرسلة</h3>
+          <div id="v-files"></div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-bottom:12px;">سجل تحديثات الطلب</h3>
+          <div id="v-history" style="display:grid;gap:8px;font-size:0.9rem;"></div>
+        </div>
+      </div>
+
+      <div class="grid" style="gap:18px;">
+        <div class="card">
+          <h3 style="margin-bottom:6px;">المحادثة الداخلية مع المحل</h3>
+          <p style="font-size:0.83rem;color:var(--muted);margin-bottom:12px;">تواصل مباشر وآمن دون إظهار أرقام الهواتف.</p>
+          <div id="v-chat-box" class="chat-box"></div>
+          <form onsubmit="sendCustomerMsg(event)" style="display:flex;gap:8px;margin-top:12px;">
+            <input type="text" id="chat-input" placeholder="اكتب رسالتك أو استفسارك للمحل..." required />
+            <button type="submit" class="btn btn-primary btn-sm">إرسال</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h4 style="margin-bottom:8px;">هل تواجه مشكلة في الطلب؟</h4>
+          <form onsubmit="submitComplaint(event)">
+            <div class="form-group">
+              <input type="text" id="cmp-subject" placeholder="عنوان المشكلة" required />
+            </div>
+            <div class="form-group">
+              <textarea id="cmp-details" rows="2" placeholder="تفاصيل الشكوى لإدارة المنصة..." required></textarea>
+            </div>
+            <button type="submit" class="btn btn-outline btn-sm">إرسال بلاغ لإدارة المنصة</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const STEP_ORDER = ["new", "reviewing", "awaiting_approval", "approved", "printing", "ready", "completed"];
+const STEP_LABELS = {
+  new: "طلب جديد",
+  reviewing: "قيد المراجعة",
+  awaiting_approval: "بانتظار موافقة العميل",
+  approved: "تمت الموافقة",
+  printing: "قيد الطباعة",
+  ready: "جاهز للاستلام",
+  completed: "مكتمل",
+  cancelled: "ملغي"
+};
+
+let currentOrderNum = "";
+let currentSecret = "";
+let currentShopId = null;
+let evtSource = null;
+
+async function fetchAndRenderOrder() {
+  const data = await apiJson("/api/track", {
+    method: "POST",
+    body: JSON.stringify({ order_number: currentOrderNum, secret_code: currentSecret })
+  });
+
+  currentShopId = data.shop_id;
+  document.getElementById("order-view").style.display = "block";
+  document.getElementById("v-shop-name").textContent = data.shop_name;
+  document.getElementById("v-order-num").textContent = data.order_number;
+  document.getElementById("v-status-badge").innerHTML = statusBadge(data.status, data.status_label);
+
+  // Stepper
+  const curIdx = STEP_ORDER.indexOf(data.status);
+  const stepper = document.getElementById("v-stepper");
+  if (data.status === "cancelled") {
+    stepper.innerHTML = `<span class="step-pill current" style="background:var(--danger);border-color:var(--danger);">تم إلغاء الطلب</span>`;
+  } else {
+    stepper.innerHTML = STEP_ORDER.map((st, idx) => {
+      const cls = idx < curIdx ? "done" : (idx === curIdx ? "current" : "");
+      return `<span class="step-pill ${cls}">${STEP_LABELS[st]}</span>`;
+    }).join("");
+  }
+
+  // Approval box
+  const appBox = document.getElementById("v-approval-box");
+  if (data.status === "awaiting_approval") {
+    appBox.style.display = "block";
+    document.getElementById("v-approval-text").innerHTML =
+      `السعر النهائي: <strong>${data.final_price} ${data.currency}</strong> | الوقت المتوقع للإنجاز: <strong>${data.estimated_completion_time || "غير محدد"}</strong>`;
+  } else {
+    appBox.style.display = "none";
+  }
+
+  // Details
+  const colorLabel = data.color_mode === "color" ? "ملون" : "أبيض وأسود";
+  const sidesLabel = data.sides === "double" ? "وجهين" : "وجه واحد";
+  const finMap = { none: "بدون", stapling: "تدبيس", binding: "تجليد" };
+  document.getElementById("v-details").innerHTML = `
+    <div><strong>عدد الصفحات:</strong> ${data.total_pages} صفحة</div>
+    <div><strong>عدد النسخ:</strong> ${data.copies}</div>
+    <div><strong>الطباعة:</strong> ${colorLabel} | ${sidesLabel} | ورق ${data.paper_size}</div>
+    <div><strong>التجليد/التدبيس:</strong> ${finMap[data.finishing] || data.finishing}</div>
+    <div><strong>السعر التقديري:</strong> ${data.estimated_price} ${data.currency}</div>
+    <div><strong>السعر النهائي:</strong> ${data.final_price ? `${data.final_price} ${data.currency}` : "بانتظار تحديد المحل"}</div>
+    <div><strong>الوقت المتوقع للإنجاز:</strong> ${data.estimated_completion_time || "سيتم تحديده قريباً"}</div>
+    ${data.notes ? `<div><strong>ملاحظاتك:</strong> ${data.notes}</div>` : ""}
+  `;
+
+  // Files
+  const filesBox = document.getElementById("v-files");
+  if (data.files_deleted_at) {
+    filesBox.innerHTML = `<p style="color:var(--muted);font-size:0.9rem;">تم حذف الملفات تلقائياً حفاظاً على خصوصيتك بعد اكتمال الطلب.</p>`;
+  } else {
+    filesBox.innerHTML = data.files.map(f => `
+      <div class="file-item">
+        <div>
+          <div style="font-weight:700;">${f.original_filename}</div>
+          <div style="font-size:0.8rem;color:var(--muted);">${f.page_count} صفحة | ${formatBytes(f.file_size)}</div>
+        </div>
+        ${f.is_deleted ? `<span class="badge badge-cancelled">محذوف</span>` : `<a class="btn btn-outline btn-sm" href="/api/files/${f.id}?token=${f.token}" target="_blank">عرض</a>`}
+      </div>
+    `).join("");
+  }
+
+  // History
+  document.getElementById("v-history").innerHTML = data.history.map(h => `
+    <div style="padding:8px 12px;background:var(--bg);border-radius:10px;border-right:3px solid var(--cyan-500);">
+      <div style="font-weight:700;">${h.status_label} <span style="font-weight:400;color:var(--muted);font-size:0.8rem;">(${formatTime(h.created_at)})</span></div>
+      <div style="color:var(--muted);">${h.note}</div>
+    </div>
+  `).join("");
+
+  // Chat
+  renderMessages(data.messages);
+}
+
+function renderMessages(messages) {
+  const box = document.getElementById("v-chat-box");
+  box.innerHTML = messages.map(m => {
+    const cls = m.message_type !== "text" ? "system" : (m.sender_role === "customer" ? "mine" : "theirs");
+    return `
+      <div class="chat-msg ${cls}">
+        <div>${m.content}</div>
+        <div style="font-size:0.72rem;opacity:0.75;margin-top:4px;">${formatTime(m.created_at)}</div>
+      </div>
+    `;
+  }).join("");
+  box.scrollTop = box.scrollHeight;
+}
+
+function connectSSE() {
+  if (evtSource) evtSource.close();
+  const url = `/api/events/order?order_number=${encodeURIComponent(currentOrderNum)}&secret_code=${encodeURIComponent(currentSecret)}`;
+  evtSource = new EventSource(url);
+  evtSource.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === "price_quote") {
+        showToast("أرسل المحل السعر النهائي! يرجى المراجعة والموافقة.");
+        fetchAndRenderOrder();
+      } else if (msg.type === "status_update") {
+        showToast(`تحديث حالة الطلب: ${msg.data.status_label}`);
+        fetchAndRenderOrder();
+      } else if (msg.type === "new_message") {
+        fetchAndRenderOrder();
+      }
+    } catch {}
+  };
+}
+
+async function loadOrder(e) {
+  if (e) e.preventDefault();
+  currentOrderNum = document.getElementById("t-order").value.trim();
+  currentSecret = document.getElementById("t-code").value.trim();
+  try {
+    await fetchAndRenderOrder();
+    connectSSE();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function respondQuote(approved) {
+  try {
+    await apiJson("/api/track/approve", {
+      method: "POST",
+      body: JSON.stringify({ order_number: currentOrderNum, secret_code: currentSecret, approved })
+    });
+    showToast(approved ? "تمت الموافقة على السعر!" : "تم إلغاء الطلب");
+    await fetchAndRenderOrder();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function sendCustomerMsg(e) {
+  e.preventDefault();
+  const inp = document.getElementById("chat-input");
+  const content = inp.value.trim();
+  if (!content) return;
+  try {
+    await apiJson("/api/track/message", {
+      method: "POST",
+      body: JSON.stringify({ order_number: currentOrderNum, secret_code: currentSecret, content })
+    });
+    inp.value = "";
+    await fetchAndRenderOrder();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function submitComplaint(e) {
+  e.preventDefault();
+  try {
+    const res = await apiJson("/api/complaints", {
+      method: "POST",
+      body: JSON.stringify({
+        order_number: currentOrderNum,
+        shop_id: currentShopId,
+        subject: document.getElementById("cmp-subject").value,
+        details: document.getElementById("cmp-details").value
+      })
+    });
+    showToast(res.message);
+    e.target.reset();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+// Auto-load from URL params
+const params = new URLSearchParams(window.location.search);
+if (params.get("order") && params.get("code")) {
+  document.getElementById("t-order").value = params.get("order");
+  document.getElementById("t-code").value = params.get("code");
+  loadOrder();
+}
+</script>
+{% endblock %}

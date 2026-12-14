@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% block title %}لوحة إدارة المنصة — CopyLink Admin{% endblock %}
+
+{% block content %}
+<div class="container" style="padding:28px 18px;">
+  <div id="admin-login-box" class="card" style="max-width:460px;margin:36px auto;display:none;">
+    <h2 style="color:var(--navy-900);margin-bottom:8px;">دخول مدير المنصة</h2>
+    <p style="color:var(--muted);font-size:0.9rem;margin-bottom:16px;">إدارة المحلات، طلبات التسجيل، المستخدمين، والشكاوى.</p>
+    <form onsubmit="adminLogin(event)">
+      <div class="form-group"><label>البريد الإلكتروني</label><input type="email" id="a-email" required /></div>
+      <div class="form-group"><label>كلمة المرور</label><input type="password" id="a-pass" required /></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">دخول</button>
+    </form>
+    <div style="margin-top:14px;padding:10px;background:var(--cyan-50);border-radius:10px;font-size:0.84rem;">
+      <strong>حساب الإدارة التجريبي:</strong> <code>admin@copylink.iq</code> / <code>Admin@2026</code>
+    </div>
+  </div>
+
+  <div id="admin-panel" style="display:none;">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px;">
+      <h1 style="color:var(--navy-900);font-size:1.55rem;">لوحة إدارة منصة CopyLink</h1>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-cyan btn-sm" onclick="runCleanup()">تشغيل تنظيف الملفات المنتهية</button>
+        <button class="btn btn-danger btn-sm" onclick="adminLogout()">تسجيل خروج</button>
+      </div>
+    </div>
+
+    <div class="grid grid-4" style="margin-bottom:20px;">
+      <div class="card"><div style="color:var(--muted);font-size:0.84rem;">إجمالي المحلات</div><div id="k-shops" style="font-size:1.6rem;font-weight:900;">0</div></div>
+      <div class="card"><div style="color:var(--muted);font-size:0.84rem;">طلبات تسجيل معلقة</div><div id="k-pend" style="font-size:1.6rem;font-weight:900;color:var(--warning);">0</div></div>
+      <div class="card"><div style="color:var(--muted);font-size:0.84rem;">إجمالي الطلبات</div><div id="k-orders" style="font-size:1.6rem;font-weight:900;color:var(--navy-800);">0</div></div>
+      <div class="card"><div style="color:var(--muted);font-size:0.84rem;">شكاوى مفتوحة</div><div id="k-cmp" style="font-size:1.6rem;font-weight:900;color:var(--danger);">0</div></div>
+    </div>
+
+    <div class="card" style="margin-bottom:20px;">
+      <h3 style="margin-bottom:12px;">إدارة المحلات المسجلة وطلبات التسجيل</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>المحل</th>
+              <th>المالك</th>
+              <th>المدينة والعنوان</th>
+              <th>الطلبات</th>
+              <th>الحالة</th>
+              <th>الإجراء</th>
+            </tr>
+          </thead>
+          <tbody id="a-shops-tb"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="grid grid-2" style="align-items:start;">
+      <div class="card">
+        <h3 style="margin-bottom:12px;">إدارة المستخدمين</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>الاسم</th><th>البريد</th><th>الدور</th><th>الإجراء</th></tr></thead>
+            <tbody id="a-users-tb"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:12px;">الشكاوى والمشكلات</h3>
+        <div id="a-cmps"></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function initAdmin() {
+  try {
+    const me = await apiJson("/api/auth/me");
+    if (!me.authenticated || me.role !== "admin") {
+      document.getElementById("admin-login-box").style.display = "block";
+      document.getElementById("admin-panel").style.display = "none";
+      return;
+    }
+    document.getElementById("admin-login-box").style.display = "none";
+    document.getElementById("admin-panel").style.display = "block";
+    loadAdminData();
+  } catch {
+    document.getElementById("admin-login-box").style.display = "block";
+  }
+}
+
+async function adminLogin(e) {
+  e.preventDefault();
+  try {
+    const res = await apiJson("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({
+        email: document.getElementById("a-email").value,
+        password: document.getElementById("a-pass").value
+      })
+    });
+    if (res.role !== "admin") {
+      showToast("هذا الحساب لا يملك صلاحيات الإدارة", true);
+      return;
+    }
+    initAdmin();
+  } catch (err) { showToast(err.message, true); }
+}
+
+async function adminLogout() {
+  await apiJson("/api/auth/logout", { method: "POST" });
+  initAdmin();
+}
+
+async function loadAdminData() {
+  const data = await apiJson("/api/admin/overview");
+  const k = data.kpis;
+  document.getElementById("k-shops").textContent = `${k.active_shops} / ${k.total_shops}`;
+  document.getElementById("k-pend").textContent = k.pending_shops;
+  document.getElementById("k-orders").textContent = k.total_orders;
+  document.getElementById("k-cmp").textContent = k.open_complaints;
+
+  const stMap = { active: "مفعل", pending: "معلق", suspended: "موقوف" };
+  document.getElementById("a-shops-tb").innerHTML = data.shops.map(s => `
+    <tr>
+      <td><strong>${s.name}</strong></td>
+      <td>${s.owner_name}<br/><span style="font-size:0.8rem;color:var(--muted);">${s.owner_email}</span></td>
+      <td>${s.city} — ${s.address}</td>
+      <td>${s.order_count}</td>
+      <td><span class="badge ${s.status === 'active' ? 'badge-ready' : (s.status === 'pending' ? 'badge-awaiting_approval' : 'badge-cancelled')}">${stMap[s.status]}</span></td>
+      <td style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${s.status !== 'active' ? `<button class="btn btn-success btn-sm" onclick="setShopStatus(${s.id}, 'active')">تفعيل</button>` : ""}
+        ${s.status !== 'suspended' ? `<button class="btn btn-danger btn-sm" onclick="setShopStatus(${s.id}, 'suspended')">إيقاف</button>` : ""}
+      </td>
+    </tr>
+  `).join("");
+
+  document.getElementById("a-users-tb").innerHTML = data.users.map(u => `
+    <tr>
+      <td>${u.full_name}</td>
+      <td style="font-size:0.84rem;">${u.email}</td>
+      <td>${u.role === 'admin' ? 'مدير' : 'صاحب محل'}</td>
+      <td>
+        ${u.role !== 'admin' ? `<button class="btn btn-outline btn-sm" onclick="toggleUser(${u.id}, ${!u.is_active})">${u.is_active ? 'إيقاف' : 'تفعيل'}</button>` : '—'}
+      </td>
+    </tr>
+  `).join("");
+
+  document.getElementById("a-cmps").innerHTML = data.complaints.map(c => `
+    <div style="padding:12px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;">
+        <strong>${c.subject}</strong>
+        <span class="badge ${c.status === 'resolved' ? 'badge-completed' : 'badge-awaiting_approval'}">${c.status}</span>
+      </div>
+      <div style="font-size:0.84rem;color:var(--muted);margin:4px 0;">طلب: ${c.order_number || 'عام'} | المحل: ${c.shop_name || '—'}</div>
+      <p style="font-size:0.9rem;margin-bottom:8px;">${c.details}</p>
+      ${c.status !== 'resolved' ? `<button class="btn btn-success btn-sm" onclick="resolveCmp(${c.id})">تمت المعالجة</button>` : ""}
+    </div>
+  `).join("") || `<p style="color:var(--muted);">لا توجد شكاوى مسجلة.</p>`;
+}
+
+async function setShopStatus(id, status) {
+  await apiJson(`/api/admin/shops/${id}/status`, { method: "POST", body: JSON.stringify({ status }) });
+  showToast("تم تحديث حالة المحل");
+  loadAdminData();
+}
+
+async function toggleUser(id, active) {
+  await apiJson(`/api/admin/users/${id}/toggle`, { method: "POST", body: JSON.stringify({ is_active: active }) });
+  showToast("تم تحديث حالة المستخدم");
+  loadAdminData();
+}
+
+async function resolveCmp(id) {
+  await apiJson(`/api/admin/complaints/${id}`, { method: "POST", body: JSON.stringify({ status: "resolved", admin_note: "تمت المراجعة" }) });
+  showToast("تم إغلاق الشكوى");
+  loadAdminData();
+}
+
+async function runCleanup() {
+  const res = await apiJson("/api/admin/cleanup-files", { method: "POST", body: JSON.stringify({ retention_hours: 48 }) });
+  showToast(`تم تنظيف ${res.deleted_files} ملف منتهي الصلاحية`);
+  loadAdminData();
+}
+
+initAdmin();
+</script>
+{% endblock %}

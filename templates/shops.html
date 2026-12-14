@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}محلات الاستنساخ القريبة — CopyLink{% endblock %}
+
+{% block content %}
+<div class="container" style="padding:28px 18px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px;">
+    <div>
+      <h1 style="color:var(--navy-900);font-size:1.6rem;">دليل محلات الاستنساخ والخريطة</h1>
+      <p style="color:var(--muted);font-size:0.94rem;">ابحث عن أقرب محل، قارن الأسعار والخدمات، وأرسل ملفاتك مباشرة بدون أرقام هواتف.</p>
+    </div>
+    <button class="btn btn-cyan btn-sm" onclick="useMyLocation()">تحديث المسافة من موقعي الحالي</button>
+  </div>
+
+  <div class="card" style="margin-bottom:18px;">
+    <div class="grid grid-4" style="align-items:center;">
+      <input type="text" id="q" placeholder="ابحث باسم المحل أو المنطقة..." oninput="loadShops()" />
+      <label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;">
+        <input type="checkbox" id="f-accepting" onchange="loadShops()" /> يستقبل الطلبات الآن
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;">
+        <input type="checkbox" id="f-a3" onchange="loadShops()" /> يدعم ورق A3
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;">
+        <input type="checkbox" id="f-color" onchange="loadShops()" /> طباعة ملونة
+      </label>
+    </div>
+  </div>
+
+  <div class="grid grid-2" style="align-items:start;">
+    <div id="shops-list" class="grid" style="gap:14px;"></div>
+
+    <div class="card" style="position:sticky;top:84px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3>خريطة المحلات القريبة</h3>
+        <span id="loc-label" style="font-size:0.82rem;color:var(--muted);">المركز: البصرة</span>
+      </div>
+      <canvas id="shops-map" width="540" height="400" style="width:100%;height:360px;border-radius:12px;border:1px solid var(--border);background:#f0f9ff;cursor:pointer;"></canvas>
+      <div id="map-selected" style="margin-top:12px;font-size:0.9rem;color:var(--muted);">اضغط على أي نقطة محل على الخريطة لعرض تفاصيله والانتقال إليه.</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let userLat = 30.5085;
+let userLng = 47.7804;
+let loadedShops = [];
+let pinBoxes = [];
+
+function useMyLocation() {
+  if (!navigator.geolocation) {
+    showToast("المتصفح لا يدعم تحديد الموقع، يتم استخدام مركز البصرة.", true);
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      userLat = pos.coords.latitude;
+      userLng = pos.coords.longitude;
+      document.getElementById("loc-label").textContent = "موقعك الحالي";
+      showToast("تم تحديث المسافات حسب موقعك الحالي");
+      loadShops();
+    },
+    () => showToast("تعذر الحصول على الموقع، يتم استخدام مركز البصرة", true)
+  );
+}
+
+async function loadShops() {
+  const q = document.getElementById("q").value.trim();
+  const acc = document.getElementById("f-accepting").checked;
+  const a3 = document.getElementById("f-a3").checked;
+  const col = document.getElementById("f-color").checked;
+  const url = `/api/shops?q=${encodeURIComponent(q)}&lat=${userLat}&lng=${userLng}&accepting_only=${acc}&a3_only=${a3}&color_only=${col}`;
+  const data = await apiJson(url);
+  loadedShops = data.shops;
+  renderList();
+  drawMap();
+}
+
+function renderList() {
+  const box = document.getElementById("shops-list");
+  if (!loadedShops.length) {
+    box.innerHTML = `<div class="card"><p style="color:var(--muted);">لا توجد محلات مطابقة لبحثك.</p></div>`;
+    return;
+  }
+  box.innerHTML = loadedShops.map(s => {
+    const sv = s.services || {};
+    const tags = [
+      sv.bw ? "أبيض وأسود" : "",
+      sv.color ? "ملون" : "",
+      sv.a3 ? "A3" : "A4",
+      sv.binding ? "تجليد" : "",
+      sv.stapling ? "تدبيس" : ""
+    ].filter(Boolean).join(" • ");
+    return `
+      <div class="card" id="shop-card-${s.id}">
+        <div style="display:flex;justify-content:space-between;align-items:start;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;gap:12px;align-items:center;">
+            <div style="width:48px;height:48px;border-radius:12px;background:${s.logo_color};color:#fff;display:grid;place-items:center;font-weight:900;">${s.logo_text}</div>
+            <div>
+              <h3 style="font-size:1.08rem;color:var(--navy-900);">${s.name}</h3>
+              <div style="font-size:0.84rem;color:var(--muted);">${s.address}</div>
+            </div>
+          </div>
+          <span class="badge ${s.is_accepting_orders ? 'badge-ready' : 'badge-cancelled'}">
+            ${s.is_accepting_orders ? 'يستقبل الطلبات' : 'متوقف'}
+          </span>
+        </div>
+        <div style="margin:10px 0;font-size:0.88rem;color:var(--navy-800);font-weight:700;">
+          المسافة: ${s.distance_km !== null ? s.distance_km + ' كم' : 'غير محدد'} | ساعات العمل: ${s.working_hours}
+        </div>
+        <div style="font-size:0.85rem;color:var(--muted);margin-bottom:8px;">الخدمات: ${tags}</div>
+        <div style="font-size:0.85rem;background:var(--bg);padding:8px 12px;border-radius:9px;margin-bottom:12px;">
+          أبيض/أسود: <strong>${s.bw_single_price} ${s.currency}</strong> |
+          ملون: <strong>${s.color_single_price} ${s.currency}</strong> |
+          تجليد: <strong>${s.binding_price} ${s.currency}</strong>
+        </div>
+        <a href="/s/${s.qr_token}" class="btn btn-primary btn-sm">فتح صفحة المحل وإرسال ملفات</a>
+      </div>
+    `;
+  }).join("");
+}
+
+function drawMap() {
+  const canvas = document.getElementById("shops-map");
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // Background grid
+  ctx.fillStyle = "#f0f9ff";
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = "#dbeafe";
+  ctx.lineWidth = 1;
+  for (let x = 0; x < w; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+  for (let y = 0; y < h; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+
+  const pts = [{ lat: userLat, lng: userLng }, ...loadedShops.map(s => ({ lat: s.latitude, lng: s.longitude }))];
+  const lats = pts.map(p => p.lat), lngs = pts.map(p => p.lng);
+  const minLat = Math.min(...lats) - 0.015, maxLat = Math.max(...lats) + 0.015;
+  const minLng = Math.min(...lngs) - 0.015, maxLng = Math.max(...lngs) + 0.015;
+
+  const toXY = (lat, lng) => {
+    const x = 40 + ((lng - minLng) / (maxLng - minLng || 0.01)) * (w - 80);
+    const y = h - 40 - ((lat - minLat) / (maxLat - minLat || 0.01)) * (h - 80);
+    return [x, y];
+  };
+
+  // User pin
+  const [ux, uy] = toXY(userLat, userLng);
+  ctx.fillStyle = "#0ea5e9";
+  ctx.beginPath(); ctx.arc(ux, uy, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#0f172a";
+  ctx.font = "bold 12px Tahoma";
+  ctx.fillText("موقعك", ux - 14, uy - 12);
+
+  // Shop pins
+  pinBoxes = [];
+  loadedShops.forEach(s => {
+    const [sx, sy] = toXY(s.latitude, s.longitude);
+    ctx.fillStyle = s.is_accepting_orders ? "#1e3a8a" : "#dc2626";
+    ctx.beginPath(); ctx.arc(sx, sy, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "bold 12px Tahoma";
+    ctx.fillText(s.logo_text, sx - 16, sy + 24);
+    pinBoxes.push({ x: sx, y: sy, r: 16, shop: s });
+  });
+}
+
+document.getElementById("shops-map").addEventListener("click", (e) => {
+  const rect = e.target.getBoundingClientRect();
+  const scaleX = e.target.width / rect.width;
+  const scaleY = e.target.height / rect.height;
+  const cx = (e.clientX - rect.left) * scaleX;
+  const cy = (e.clientY - rect.top) * scaleY;
+  const hit = pinBoxes.find(p => Math.hypot(p.x - cx, p.y - cy) <= p.r);
+  if (hit) {
+    const s = hit.shop;
+    document.getElementById("map-selected").innerHTML = `
+      <strong>${s.name}</strong> (${s.distance_km} كم) —
+      <a href="/s/${s.qr_token}" style="font-weight:800;">إرسال ملفات الآن</a>
+    `;
+    document.getElementById(`shop-card-${s.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+});
+
+loadShops();
+</script>
+{% endblock %}

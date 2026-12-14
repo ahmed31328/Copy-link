@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}CopyLink — منصة الاستنساخ والطباعة الذكية{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <link rel="manifest" href="/static/manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a href="/" class="brand">
+        <span class="brand-badge">CL</span>
+        <span>CopyLink</span>
+      </a>
+      <nav class="nav-links">
+        <a href="/">الرئيسية</a>
+        <a href="/shops">المحلات القريبة</a>
+        <a href="/track">متابعة طلب</a>
+        <a href="/shop/login">بوابة المحلات</a>
+        <a href="/admin">إدارة المنصة</a>
+      </nav>
+    </div>
+  </header>
+
+  <main style="flex:1;">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer>
+    <div class="container">
+      <p><strong>CopyLink</strong> — منصة الاستنساخ والطباعة الذكية | خصوصية تامة دون تبادل أرقام الهواتف أو WhatsApp، مع حذف تلقائي للملفات بعد إتمام الطلب.</p>
+    </div>
+  </footer>
+
+  <script src="/static/js/common.js"></script>
+  {% block scripts %}{% endblock %}
+  <script>
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/static/sw.js").catch(() => {});
+    }
+  </script>
+</body>
+</html>

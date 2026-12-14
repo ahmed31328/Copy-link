@@ -1,0 +1,310 @@
+{% extends "base.html" %}
+{% block title %}{% if shop %}{{ shop.name }} — إرسال ملفات الطباعة{% else %}CopyLink{% endif %}{% endblock %}
+
+{% block content %}
+<div class="container" style="padding:28px 18px;">
+  {% if error %}
+    <div class="card" style="max-width:560px;margin:40px auto;text-align:center;">
+      <h2 style="color:var(--danger);margin-bottom:10px;">تعذر فتح صفحة المحل</h2>
+      <p style="color:var(--muted);margin-bottom:20px;">{{ error }}</p>
+      <a href="/shops" class="btn btn-primary">تصفح المحلات المتاحة</a>
+    </div>
+  {% else %}
+    <div class="card" style="margin-bottom:20px;border-right:6px solid {{ shop.logo_color }};">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
+        <div style="display:flex;align-items:center;gap:14px;">
+          <div style="width:60px;height:60px;border-radius:14px;background:{{ shop.logo_color }};color:#fff;display:grid;place-items:center;font-weight:900;font-size:1.15rem;">
+            {{ shop.logo_text }}
+          </div>
+          <div>
+            <h1 style="font-size:1.4rem;color:var(--navy-900);">{{ shop.name }}</h1>
+            <div style="color:var(--muted);font-size:0.9rem;">{{ shop.address }} | {{ shop.working_hours }}</div>
+          </div>
+        </div>
+        <div>
+          {% if shop.is_accepting_orders %}
+            <span class="badge badge-ready">يستقبل الطلبات الآن</span>
+          {% else %}
+            <span class="badge badge-cancelled">متوقف مؤقتاً عن استقبال الطلبات</span>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div id="order-success-card" class="card" style="display:none;max-width:650px;margin:20px auto;border:2px solid var(--success);background:#f0fdf4;">
+      <h2 style="color:var(--success);margin-bottom:10px;">تم إرسال طلبك بنجاح!</h2>
+      <p style="margin-bottom:16px;">احتفظ برقم الطلب والرمز السري لمتابعة السعر والمحادثة مع المحل بدون حساب:</p>
+      <div class="grid grid-2" style="margin-bottom:16px;">
+        <div class="card" style="text-align:center;">
+          <div style="font-size:0.85rem;color:var(--muted);">رقم الطلب</div>
+          <div id="res-order-num" style="font-size:1.35rem;font-weight:900;color:var(--navy-900);direction:ltr;"></div>
+        </div>
+        <div class="card" style="text-align:center;">
+          <div style="font-size:0.85rem;color:var(--muted);">الرمز السري</div>
+          <div id="res-secret-code" style="font-size:1.35rem;font-weight:900;color:var(--navy-800);direction:ltr;"></div>
+        </div>
+      </div>
+      <div id="res-summary" style="margin-bottom:18px;font-size:0.94rem;"></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <a id="res-track-link" href="/track" class="btn btn-primary">متابعة الطلب والمحادثة الآن</a>
+        <button type="button" class="btn btn-outline" onclick="copyTrackingInfo()">نسخ بيانات المتابعة</button>
+      </div>
+    </div>
+
+    <div id="order-form-wrap" class="grid grid-2" style="align-items:start;">
+      <div class="card">
+        <h3 style="margin-bottom:14px;color:var(--navy-900);">1. رفع الملفات</h3>
+        <div id="dropzone" class="dropzone" onclick="document.getElementById('file-input').click()">
+          <p style="font-weight:800;color:var(--navy-800);margin-bottom:4px;">اضغط لاختيار الملفات أو اسحبها هنا</p>
+          <p style="font-size:0.85rem;color:var(--muted);">يدعم PDF، Word (.docx / .doc)، والصور (PNG, JPG, WEBP) حتى 25MB للملف</p>
+          <input type="file" id="file-input" multiple accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp" style="display:none;" />
+          <input type="file" id="replace-input" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp" style="display:none;" />
+        </div>
+        <div id="files-list" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:14px;color:var(--navy-900);">2. خيارات الطباعة وإرسال الطلب</h3>
+        <form id="order-form" onsubmit="submitOrder(event)">
+          <div class="grid grid-2">
+            <div class="form-group">
+              <label>عدد النسخ</label>
+              <input type="number" id="copies" min="1" max="500" value="1" oninput="updateEstimate()" required />
+            </div>
+            <div class="form-group">
+              <label>نوع الطباعة</label>
+              <select id="color_mode" onchange="updateEstimate()">
+                <option value="bw">أبيض وأسود</option>
+                {% if shop.services.color %}
+                <option value="color">ملون</option>
+                {% endif %}
+              </select>
+            </div>
+            <div class="form-group">
+              <label>أوجه الطباعة</label>
+              <select id="sides" onchange="updateEstimate()">
+                <option value="single">وجه واحد</option>
+                {% if shop.services.double_sided %}
+                <option value="double">وجهين</option>
+                {% endif %}
+              </select>
+            </div>
+            <div class="form-group">
+              <label>حجم الورق</label>
+              <select id="paper_size" onchange="updateEstimate()">
+                <option value="A4">A4</option>
+                {% if shop.services.a3 %}
+                <option value="A3">A3</option>
+                {% endif %}
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-2">
+            <div class="form-group">
+              <label>التجليد / التدبيس</label>
+              <select id="finishing" onchange="updateEstimate()">
+                <option value="none">بدون تجليد أو تدبيس</option>
+                {% if shop.services.stapling %}
+                <option value="stapling">تدبيس (+{{ shop.stapling_price|int }} {{ shop.currency }})</option>
+                {% endif %}
+                {% if shop.services.binding %}
+                <option value="binding">تجليد (+{{ shop.binding_price|int }} {{ shop.currency }})</option>
+                {% endif %}
+              </select>
+            </div>
+            <div class="form-group">
+              <label>اسم مستعار أو لقب (اختياري)</label>
+              <input type="text" id="customer_alias" placeholder="مثال: طالب هندسة - علي" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>ملاحظات خاصة للمحل (اختياري)</label>
+            <textarea id="notes" rows="2" placeholder="مثال: طباعة شريحتين في كل صفحة أو غلاف شفاف..."></textarea>
+          </div>
+
+          <div style="background:var(--cyan-50);border:1px solid var(--cyan-100);border-radius:12px;padding:14px;margin-bottom:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-weight:700;color:var(--navy-900);">التكلفة التقديرية الأولية:</span>
+              <span id="est-price-display" style="font-weight:900;font-size:1.15rem;color:var(--navy-800);">تُحسب بعد رفع الملفات</span>
+            </div>
+            <div style="font-size:0.82rem;color:var(--muted);margin-top:4px;">
+              أبيض وأسود: {{ shop.bw_single_price|int }} {{ shop.currency }}/وجه | ملون: {{ shop.color_single_price|int }} {{ shop.currency }}/وجه.
+              يرسل المحل السعر النهائي لموافقتك قبل الطباعة.
+            </div>
+          </div>
+
+          <button type="submit" id="submit-btn" class="btn btn-primary" style="width:100%;" {% if not shop.is_accepting_orders %}disabled{% endif %}>
+            إرسال الطلب مباشرة إلى {{ shop.name }}
+          </button>
+        </form>
+      </div>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if shop and not error %}
+<script>
+const QR_TOKEN = "{{ shop.qr_token }}";
+const PRICING = {
+  bw_single: {{ shop.bw_single_price }},
+  bw_double: {{ shop.bw_double_price }},
+  color_single: {{ shop.color_single_price }},
+  color_double: {{ shop.color_double_price }},
+  a3_mult: {{ shop.a3_multiplier }},
+  binding: {{ shop.binding_price }},
+  stapling: {{ shop.stapling_price }},
+  currency: "{{ shop.currency }}"
+};
+
+let selectedFiles = [];
+let replaceIndex = null;
+let lastTrackCopy = "";
+
+const fileInput = document.getElementById("file-input");
+const replaceInput = document.getElementById("replace-input");
+const dropzone = document.getElementById("dropzone");
+
+fileInput.addEventListener("change", (e) => {
+  addFiles(Array.from(e.target.files));
+  fileInput.value = "";
+});
+
+replaceInput.addEventListener("change", (e) => {
+  if (replaceIndex !== null && e.target.files[0]) {
+    selectedFiles[replaceIndex] = e.target.files[0];
+    replaceIndex = null;
+    renderFiles();
+  }
+  replaceInput.value = "";
+});
+
+dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
+dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+dropzone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropzone.classList.remove("dragover");
+  addFiles(Array.from(e.dataTransfer.files));
+});
+
+function addFiles(files) {
+  const allowed = [".pdf", ".doc", ".docx", ".png", ".jpg", ".jpeg", ".webp"];
+  for (const f of files) {
+    const ext = "." + (f.name.split(".").pop() || "").toLowerCase();
+    if (!allowed.includes(ext)) {
+      showToast(`نوع الملف غير مدعوم: ${f.name}`, true);
+      continue;
+    }
+    selectedFiles.push(f);
+  }
+  renderFiles();
+}
+
+function removeFile(idx) {
+  selectedFiles.splice(idx, 1);
+  renderFiles();
+}
+
+function triggerReplace(idx) {
+  replaceIndex = idx;
+  replaceInput.click();
+}
+
+function renderFiles() {
+  const box = document.getElementById("files-list");
+  if (!selectedFiles.length) {
+    box.innerHTML = `<p style="color:var(--muted);font-size:0.88rem;">لم يتم اختيار ملفات بعد.</p>`;
+    updateEstimate();
+    return;
+  }
+  box.innerHTML = selectedFiles.map((f, idx) => `
+    <div class="file-item">
+      <div>
+        <div style="font-weight:700;font-size:0.9rem;">${f.name}</div>
+        <div style="font-size:0.8rem;color:var(--muted);">${formatBytes(f.size)}</div>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="triggerReplace(${idx})">استبدال</button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="removeFile(${idx})">حذف</button>
+      </div>
+    </div>
+  `).join("");
+  updateEstimate();
+}
+
+function updateEstimate() {
+  const disp = document.getElementById("est-price-display");
+  if (!selectedFiles.length) {
+    disp.textContent = "تُحسب بعد رفع الملفات";
+    return;
+  }
+  const copies = Math.max(1, parseInt(document.getElementById("copies").value || "1", 10));
+  const color = document.getElementById("color_mode").value;
+  const sides = document.getElementById("sides").value;
+  const size = document.getElementById("paper_size").value;
+  const fin = document.getElementById("finishing").value;
+  const perPage = color === "color"
+    ? (sides === "double" ? PRICING.color_double : PRICING.color_single)
+    : (sides === "double" ? PRICING.bw_double : PRICING.bw_single);
+  const sizeMult = size === "A3" ? PRICING.a3_mult : 1;
+  const finCost = fin === "binding" ? PRICING.binding * copies : (fin === "stapling" ? PRICING.stapling * copies : 0);
+  const minEst = selectedFiles.length * copies * perPage * sizeMult + finCost;
+  disp.textContent = `ابتداءً من ${Math.round(minEst)} ${PRICING.currency} (حسب عدد الصفحات الفعلي)`;
+}
+
+async function submitOrder(e) {
+  e.preventDefault();
+  if (!selectedFiles.length) {
+    showToast("يرجى رفع ملف واحد على الأقل", true);
+    return;
+  }
+  const btn = document.getElementById("submit-btn");
+  btn.disabled = true;
+  btn.textContent = "جاري رفع الملفات وإرسال الطلب...";
+
+  const fd = new FormData();
+  fd.append("qr_token", QR_TOKEN);
+  fd.append("copies", document.getElementById("copies").value);
+  fd.append("color_mode", document.getElementById("color_mode").value);
+  fd.append("sides", document.getElementById("sides").value);
+  fd.append("paper_size", document.getElementById("paper_size").value);
+  fd.append("finishing", document.getElementById("finishing").value);
+  fd.append("customer_alias", document.getElementById("customer_alias").value);
+  fd.append("notes", document.getElementById("notes").value);
+  selectedFiles.forEach(f => fd.append("files", f));
+
+  try {
+    const res = await fetch("/api/orders", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "فشل إرسال الطلب");
+
+    document.getElementById("order-form-wrap").style.display = "none";
+    document.getElementById("order-success-card").style.display = "block";
+    document.getElementById("res-order-num").textContent = data.order_number;
+    document.getElementById("res-secret-code").textContent = data.secret_code;
+    document.getElementById("res-summary").innerHTML = `
+      عدد الصفحات المكتشف: <strong>${data.total_pages}</strong> صفحة |
+      التكلفة التقديرية: <strong>${data.estimated_price} ${data.currency}</strong>
+    `;
+    document.getElementById("res-track-link").href = `/track?order=${encodeURIComponent(data.order_number)}&code=${encodeURIComponent(data.secret_code)}`;
+    lastTrackCopy = `رقم الطلب: ${data.order_number}\nالرمز السري: ${data.secret_code}`;
+    showToast("تم إرسال الطلب إلى المحل بنجاح");
+  } catch (err) {
+    showToast(err.message, true);
+    btn.disabled = false;
+    btn.textContent = "إرسال الطلب مباشرة";
+  }
+}
+
+function copyTrackingInfo() {
+  navigator.clipboard?.writeText(lastTrackCopy);
+  showToast("تم نسخ رقم الطلب والرمز السري");
+}
+
+renderFiles();
+</script>
+{% endif %}
+{% endblock %}
